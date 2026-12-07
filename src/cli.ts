@@ -107,8 +107,10 @@ const doctor = Command.make("doctor", {}, () => Doctor.doctor(packageJson.versio
 
 // Consumption: values go to a process or file, not to the conversation.
 
-const read = Command.make("read", { reference: Argument.String("reference") }, ({ reference }) =>
-  Env.read(reference).pipe(Effect.flatMap((value) => Effect.sync(() => process.stdout.write(value)))),
+const read = Command.make("read", { reference: Argument.String("reference"), account }, (options) =>
+  Env.read(options.reference, options.account).pipe(
+    Effect.flatMap((value) => Effect.sync(() => process.stdout.write(value))),
+  ),
 ).pipe(Command.withDescription("Explicitly write one secret value to stdout"))
 
 const run = Command.make(
@@ -119,10 +121,11 @@ const run = Command.make(
       Flag.atLeast(1),
       Flag.withDescription("NAME=op://reference; repeat for each secret"),
     ),
+    account,
     command: trailingCommand,
   },
-  ({ env, command }) =>
-    Env.run(env, decodeTrailingArguments(command)).pipe(
+  (options) =>
+    Env.run(options.env, decodeTrailingArguments(options.command), options.account).pipe(
       Effect.map((code) => {
         process.exitCode = code
       }),
@@ -147,15 +150,16 @@ const envResolve = Command.make(
     file: Argument.String("file"),
     output: optional(Flag.String("output")),
     inPlace: toggle("in-place"),
+    account,
   },
-  ({ file, output, inPlace }) =>
-    inPlace === (output !== undefined)
+  (options) =>
+    options.inPlace === (options.output !== undefined)
       ? fail("Choose exactly one of --output or --in-place")
-      : Env.resolveFile(file, output ?? file),
+      : Env.resolveFile(options.file, options.output ?? options.file, options.account),
 ).pipe(Command.withDescription("Materialize secret references into a plaintext env file"))
 
-const envRun = Command.make("run", { file: Argument.String("file"), command: trailingCommand }, ({ file, command }) =>
-  Env.runFile(file, decodeTrailingArguments(command)).pipe(
+const envRun = Command.make("run", { file: Argument.String("file"), account, command: trailingCommand }, (options) =>
+  Env.runFile(options.file, decodeTrailingArguments(options.command), options.account).pipe(
     Effect.map((code) => {
       process.exitCode = code
     }),

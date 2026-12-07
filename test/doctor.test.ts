@@ -44,4 +44,24 @@ describe("doctor", () => {
       await box.close()
     }
   })
+
+  it("warns when multiple desktop accounts are configured", async () => {
+    const multiAccountOp = `#!/bin/sh
+case "$1" in
+  --version) printf '2.40.0\\n' ;;
+  account) printf '%s' '[{"url":"a.1password.com"},{"url":"b.1password.com"}]' ;;
+  *) exit 71 ;;
+esac
+`
+    const box = await sandbox({ op: multiAccountOp })
+    try {
+      const { code, stdout } = await box.run(["doctor"])
+      assert.strictEqual(code, 0)
+      const report = JSON.parse(stdout)
+      assert.strictEqual(report.accounts, 2)
+      assert.isTrue(report.notes.some((note: string) => note.includes("--account <account>")))
+    } finally {
+      await box.close()
+    }
+  })
 })

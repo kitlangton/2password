@@ -98,11 +98,18 @@ export interface Options {
   readonly env?: Environment
 }
 
+const withAccount = (args: ReadonlyArray<string>, account?: string): ReadonlyArray<string> => {
+  if (!account) return args
+  const separator = args.indexOf("--")
+  if (separator < 0) return [...args, "--account", account]
+  return [...args.slice(0, separator), "--account", account, ...args.slice(separator)]
+}
+
 export const op = Effect.fn("op")(
   function* (args: ReadonlyArray<string>, options: Options = {}) {
     const authentication = yield* (yield* Credentials).environment
     const env = { ...authentication, ...options.env }
-    const argv = options.account ? [...args, "--account", options.account] : args
+    const argv = withAccount(args, options.account)
     const stderr = options.failure === undefined ? "pipe" : "ignore"
     const result = yield* output(
       options.input === undefined
@@ -148,11 +155,17 @@ export const json = <S extends Schema.Constraint>(schema: S, args: ReadonlyArray
     ),
   )
 
+export interface ExecOptions {
+  readonly account?: string | undefined
+  readonly env?: Environment
+}
+
 // Runs `op <args> -- command` attached to this terminal and returns the child's exit code.
 // Secrets resolve inside op; the service-account token is removed from the child's environment.
 export const exec = Effect.fn("exec")(
-  function* (args: ReadonlyArray<string>, command: ReadonlyArray<string>, env?: Environment) {
+  function* (args: ReadonlyArray<string>, command: ReadonlyArray<string>, options: ExecOptions = {}) {
     const authentication = yield* (yield* Credentials).environment
+    const argv = withAccount(args, options.account)
     const child = authentication.OP_SERVICE_ACCOUNT_TOKEN
       ? windows
         ? // No `env -u` on Windows: a Bun helper drops the token, then runs the command.
@@ -162,8 +175,8 @@ export const exec = Effect.fn("exec")(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     return Number(
       yield* spawner.exitCode(
-        ChildProcess.make(program("op"), [...args, "--", ...child], {
-          env: { ...authentication, ...env },
+        ChildProcess.make(program("op"), [...argv, "--", ...child], {
+          env: { ...authentication, ...options.env },
           extendEnv: true,
           stdin: "inherit",
           stdout: "inherit",
