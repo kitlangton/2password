@@ -71,10 +71,10 @@ export const resolveEnv = <E, R>(
     }
   })
 
-export const read = (reference: string) => Op.op(["read", reference], {})
+export const read = (reference: string, account?: string) => Op.op(["read", reference], { account })
 
 // Resolves every reference with a single `op run`, so one authorization covers the whole file.
-export const readMany = Effect.fn("Env.readMany")(function* (references: ReadonlyArray<string>) {
+export const readMany = Effect.fn("Env.readMany")(function* (references: ReadonlyArray<string>, account?: string) {
   if (references.length === 0) return []
   const output = yield* Op.op(
     [
@@ -86,7 +86,10 @@ export const readMany = Effect.fn("Env.readMany")(function* (references: Readonl
       "const count=Number(process.argv[1]);process.stdout.write(JSON.stringify(Array.from({length:count},(_,index)=>process.env[`TWO_PASSWORD_SECRET_${index}`])))",
       String(references.length),
     ],
-    { env: Object.fromEntries(references.map((reference, index) => [`TWO_PASSWORD_SECRET_${index}`, reference])) },
+    {
+      account,
+      env: Object.fromEntries(references.map((reference, index) => [`TWO_PASSWORD_SECRET_${index}`, reference])),
+    },
   )
   return yield* Effect.try({
     try: () => {
@@ -104,10 +107,14 @@ export const readMany = Effect.fn("Env.readMany")(function* (references: Readonl
   })
 })
 
-export const run = (assignments: ReadonlyArray<Assignment>, command: ReadonlyArray<string>) =>
-  Op.exec(["run"], command, Object.fromEntries(assignments.map(({ name, reference }) => [name, reference])))
+export const run = (assignments: ReadonlyArray<Assignment>, command: ReadonlyArray<string>, account?: string) =>
+  Op.exec(["run"], command, {
+    account,
+    env: Object.fromEntries(assignments.map(({ name, reference }) => [name, reference])),
+  })
 
-export const runFile = (file: string, command: ReadonlyArray<string>) => Op.exec(["run", `--env-file=${file}`], command)
+export const runFile = (file: string, command: ReadonlyArray<string>, account?: string) =>
+  Op.exec(["run", `--env-file=${file}`], command, { account })
 
 export const write = Effect.fn("Env.write")(function* (file: string, assignments: ReadonlyArray<Assignment>) {
   yield* (yield* FileSystem.FileSystem).writeFileString(file, renderEnv(assignments))
@@ -115,10 +122,10 @@ export const write = Effect.fn("Env.write")(function* (file: string, assignments
 })
 
 // Writes plaintext atomically with mode 0600 and warns that the result holds secrets.
-export const resolveFile = Effect.fn("Env.resolveFile")(function* (file: string, target: string) {
+export const resolveFile = Effect.fn("Env.resolveFile")(function* (file: string, target: string, account?: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const result = yield* resolveEnv(yield* fs.readFileString(file), readMany)
+  const result = yield* resolveEnv(yield* fs.readFileString(file), (references) => readMany(references, account))
   const temporary = yield* fs.makeTempFile({ directory: path.dirname(target), prefix: `.${path.basename(target)}.` })
   yield* Effect.gen(function* () {
     yield* fs.chmod(temporary, 0o600)

@@ -8,6 +8,8 @@ const ENABLE_INTEGRATION =
   "No 1Password accounts are visible. In the 1Password app, turn on Settings > Developer > Integrate with 1Password CLI."
 const PER_SHELL =
   "Desktop approvals last per terminal session. Agents without a terminal may be asked again in every new shell: batch lookups into one command, or run `2password service-account setup` for no prompts."
+const MULTI_ACCOUNT =
+  "Multiple 1Password accounts are visible. Pass --account <account> (or set OP_ACCOUNT) on commands to avoid interactive account-selection prompts, or run `2password service-account setup`."
 
 // Only what is safe to paste into a public issue: versions and counts, never
 // account names, emails, vaults, or items.
@@ -41,6 +43,7 @@ export const doctor = (version: string) =>
     const notes = [
       ...(opVersion === undefined ? [INSTALL_OP] : []),
       ...(auth === "desktop app" && accounts === 0 ? [ENABLE_INTEGRATION] : []),
+      ...(auth === "desktop app" && accounts !== undefined && accounts > 1 ? [MULTI_ACCOUNT] : []),
       ...(auth === "desktop app" && opVersion !== undefined ? [PER_SHELL] : []),
     ]
     return {

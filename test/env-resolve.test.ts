@@ -53,4 +53,80 @@ describe("env resolve", () => {
       await box.close()
     }
   })
+
+  it("forwards --account before -- for env resolve, run, env run, and read", async () => {
+    const accountOp = `#!/bin/sh
+printf '%s\\n' "$*" >> "$HOME/op.args"
+case "$1" in
+  read)
+    printf 'secret-value'
+    ;;
+  run)
+    while [ "$1" != "--" ]; do shift; done
+    shift
+    TWO_PASSWORD_SECRET_0='resolved' exec "$@"
+    ;;
+  *)
+    exit 71
+    ;;
+esac
+`
+    const box = await sandbox({ op: accountOp })
+    try {
+      const template = join(box.home, ".env.tpl")
+      const output = join(box.home, ".env")
+      await writeFile(template, "FIRST=op://Personal/First/credential\n")
+
+      const readRes = await box.run(["read", "--account", "my.1password.com", "op://Personal/First/credential"])
+      assert.strictEqual(readRes.code, 0)
+      assert.strictEqual(readRes.stdout, "secret-value")
+
+      const runRes = await box.run([
+        "run",
+        "--account",
+        "my.1password.com",
+        "--env",
+        "FIRST=op://Personal/First/credential",
+        "--",
+        "sh",
+        "-c",
+        "printf ok",
+      ])
+      assert.strictEqual(runRes.code, 0)
+      assert.strictEqual(runRes.stdout, "ok")
+
+      const envRunRes = await box.run([
+        "env",
+        "run",
+        "--account",
+        "my.1password.com",
+        template,
+        "--",
+        "sh",
+        "-c",
+        "printf ok",
+      ])
+      assert.strictEqual(envRunRes.code, 0)
+      assert.strictEqual(envRunRes.stdout, "ok")
+
+      const resolveRes = await box.run([
+        "env",
+        "resolve",
+        "--account",
+        "my.1password.com",
+        template,
+        "--output",
+        output,
+      ])
+      assert.strictEqual(resolveRes.code, 0)
+
+      const logged = (await readFile(join(box.home, "op.args"), "utf8")).trim().split("\n")
+      assert.strictEqual(logged[0], "read op://Personal/First/credential --account my.1password.com")
+      assert.strictEqual(logged[1], "run --account my.1password.com -- sh -c printf ok")
+      assert.strictEqual(logged[2], `run --env-file=${template} --account my.1password.com -- sh -c printf ok`)
+      assert.include(logged[3], "run --no-masking --account my.1password.com -- ")
+    } finally {
+      await box.close()
+    }
+  })
 })
